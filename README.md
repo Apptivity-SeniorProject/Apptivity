@@ -1,158 +1,82 @@
-# Apptivity Monorepo
+<picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-dark.svg"><img src=".github/assets/banner-light.svg" width="100%" alt="Apptivity: find something to do nearby, and people to do it with"></picture>
 
-This repository follows a services + apps architecture.
+Apptivity is an app for finding events around you and meeting people who like the same things. If you cannot decide, roll the dice: it picks an event for you from your interests and the places where you spend time. This was our senior project.
 
-## Layout
+<p><a href="#run-it"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/run-dark.svg"><img src=".github/assets/run-light.svg" height="44" alt="Run it"></picture></a><a href="#structure"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/structure-dark.svg"><img src=".github/assets/structure-light.svg" height="44" alt="Structure"></picture></a><a href="docs/team-notes.md"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/notes-dark.svg"><img src=".github/assets/notes-light.svg" height="44" alt="Team notes"></picture></a></p>
 
-```text
-.
-|- apps/
-|  |- web/                React + Vite
-|  `- mobile/             Expo + React Native
-|- services/
-|  `- backend/            ASP.NET Core Web API (.NET 10)
-`- .github/workflows/     CI pipelines
+## What it does
+
+- **Events.** Look for them in a list, on a map or in a calendar. Create your own, or apply to join one.
+- **The dice.** It looks for an event that matches your interests near the places you visit most. If there is none, it widens the search, up to popular events coming soon.
+- **Chat.** Each event has its own live chat.
+- **Reputation.** People review each other after an event. A vote from someone with a good reputation counts for more.
+- **Web panels.** Organizations manage their events and applications. Admins approve events and handle reports.
+
+The mobile app is in Turkish, and the website is in Turkish and English.
+
+## Structure
+
+| Folder | What is in it |
+|---|---|
+| `apps/mobile` | The app for individuals: Expo, React Native |
+| `apps/web` | The website, with the organization and admin panels: React, Vite, Ant Design |
+| `services/backend` | The API for both: ASP.NET Core (.NET 10), PostgreSQL, Redis, SignalR. More in [its README](services/backend/README.md) |
+| `.github/workflows` | Checks for each part, and the Docker images |
+
+## Run it
+
+With Docker, this starts the database, the API and the website:
+
+```sh
+cp .env.example .env    # then set your own passwords and keys in it
+docker compose up --build
 ```
 
-## Command Matrix
+The website opens at `http://localhost:3000`, and the API at `http://localhost:8080`. The Groq key is only for choosing tags with a language model. Without it, the dice uses your own interests.
 
-### Backend
+For the mobile app:
 
-```bash
-dotnet restore services/backend/Apptivity.Backend.sln
-dotnet build services/backend/Apptivity.Backend.sln --configuration Release
-dotnet test services/backend/Apptivity.Backend.sln --configuration Release
+```sh
+cd apps/mobile
+cp .env.example .env    # then set EXPO_PUBLIC_API_URL to http://<your computer's local IP>:8080
+npm ci
+npm start
+```
 
+## Develop
+
+**Backend**, with only the database and Redis in Docker:
+
+```sh
+docker compose up -d postgres redis
 dotnet run --project services/backend/src/Apptivity.Api/Apptivity.Api.csproj
+dotnet test services/backend/Apptivity.Backend.sln
 ```
 
-### Web
+This way the API runs at `http://localhost:5277`, with Swagger at `/swagger`. If Windows says that a file is in use when you build, an old copy of the API is still running. Stop it in PowerShell:
 
-```bash
+```powershell
+Get-Process Apptivity.Api -ErrorAction SilentlyContinue | Stop-Process -Force
+```
+
+**Web.** It expects the API on port 8080. For another port, set `VITE_API_PROXY_TARGET`.
+
+```sh
 cd apps/web
 npm ci
+npm run dev
 npm run lint
 npm run build
-npm run dev
 ```
 
-### Mobile
+**Mobile checks**
 
-```bash
+```sh
 cd apps/mobile
-npm ci
 npm run lint
 npx tsc --noEmit
-npm run start
 ```
 
-### Mobile Recommendation Notu
+## Team
 
-- Su anda mobilde zar butonuna her basista recommendation session sifirlanir.
-- Bu nedenle kullanici logout yapmadan da yeni bir AI recommendation session baslatir.
-- Ayni session icinde gorulen eventler tekrar gosterilmez; ama zar butonuna yeniden basildiginda yeni session acildigi icin onceki session eventleri tekrar gelebilir.
-
-!! 
-gemini db de bunların eksik olduğunu belirtti: 
-Bu notları alırsan, EF Core sınıflarını (Entity) yazarken mimarimiz kusursuz olur:
-1. Kimlik Doğrulama ve Güvenlik (Auth & Security) Eksikleri
-
-    REFRESH_TOKEN Tablosu Eksik: JWT kullanacağımız için, token yenileme işlemlerini ve hangi cihazın oturum açtığını takip etmemiz lazım.
-
-        Eklenecek Tablo: RefreshToken (Alanlar: Id, AccountId, Token, ExpiresAt, CreatedAt, RevokedAt)
-
-    OTP_LOG (Doğrulama Kodu) Tablosu Eksik: Mobil kullanıcılar telefon + SMS (OTP) ile girecek dedik. Bu geçici kodları ve geçerlilik sürelerini bir yerde tutmalıyız.
-
-        Eklenecek Tablo: OtpVerification (Alanlar: Id, PhoneNumber, Code, ExpiresAt, IsUsed, CreatedAt)
-
-    Password Alanı Esnekliği: Mobil kullanıcılar (Individual) sadece OTP ile gireceği için şifreleri olmayacak. Web kullanıcılarının (Admin/Club) ise şifresi olacak. Bu nedenle ACCOUNT tablosundaki password alanı nullable (boş bırakılabilir) olmalı.
-
-2. Değerlendirme ve İtibar (Reputation) Mantığındaki Eksik
-
-    REVIEW (Değerlendirme) Tablosu Eksik: Şu anki şemada puanlar PARTICIPATION tablosunda scores (ortalama skor) ve voter_count olarak tutuluyor. Bu çok riskli. Kim, kime, hangi etkinlikte, kaç puan verdi ve ne yorum yaptı? Geçmişe dönük bunu bilemeyiz.
-
-        Çözüm: PARTICIPATION tablosundaki skor alanlarını kaldırıp yeni bir tablo açmalıyız.
-
-        Eklenecek Tablo: Review (Alanlar: Id, EventId, ReviewerAccountId, ReviewedAccountId, Rating, Comment, CreatedAt)
-
-3. Bildirim (Notification) Sistemi Eksikleri
-
-    FCM_TOKEN (Cihaz Token) Tablosu Eksik: Mobilde kullanıcılara "Etkinlik başvurunuz onaylandı" gibi Push Notification (Firebase) atmak için cihazlarının token'larını DB'de saklamalıyız. (Bir kullanıcının hem tableti hem telefonu olabilir, bu yüzden ayrı tablo olmalı).
-
-        Eklenecek Tablo: DeviceToken (Alanlar: Id, AccountId, FcmToken, DeviceType (iOS/Android/Web), LastUsedAt)
-
-4. İzlenebilirlik ve Standart Kolon Eksikleri (Audit Logs)
-
-    UpdatedAt (Güncellenme Zamanı): Çoğu tabloda created_at (oluşturulma) veya deleted_at (silinme) var ama verinin ne zaman güncellendiğini tutan alan eksik.
-
-        Düzeltme: USER, CLUB, EVENT, ACCOUNT gibi tüm ana tablolara updated_at (datetime) alanı eklenmeli.
-
-    Ret Nedeni (Rejection Reason): PARTICIPATION tablosundaki status "Rejected" olduğunda, organizasyonun kullanıcıyı neden reddettiğini göstermek UX (Kullanıcı Deneyimi) açısından çok iyidir.
-
-        Düzeltme: PARTICIPATION tablosuna rejection_reason (string, nullable) eklenmeli.
-
-Özet Notun:
-
-    Yeni Tablolar: RefreshToken, OtpVerification, Review, DeviceToken.
-
-    Değişiklikler: Account.password boş bırakılabilir olacak. Tüm ana tablolara updated_at eklenecek. Participation'a rejection_reason eklenecek, skor alanları Review tablosuna taşınacak.
-
-    db ye bunları ekleyeceğim hata görürseniz belirtin.
-## Frontend Guncellemeleri (Web)
-
-Bu bolumde landing/login tarafinda yapilan son duzenlemeler listelenir.
-
-### Teknoloji ve Yapi
-
-- `apps/web` React + Vite + Ant Design + i18next kullaniyor.
-- Landing yapisi component bazli olacak sekilde ayrildi:
-  - `src/components/landing/LandingNavbar.jsx`
-  - `src/components/landing/LandingContent.jsx`
-- Login yapisi ortak auth sayfasina tasindi:
-  - `src/components/auth/AuthPage.jsx`
-  - `src/components/auth/Login.jsx`
-
-### Landing Sayfasi
-
-- Navbar icinde bolum anchor linkleri var:
-  - `#about` (Hakkimizda)
-  - `#features` (Neden Apptivity?)
-  - `#how` (Nasil Calisir)
-- Sticky navbar kaynakli anchor kesilmesini engellemek icin bolum kartlarinda `scrollMarginTop` kullanildi.
-- Hero bolumunde sag tarafa gorsel eklendi ve eski istatistik karti kaldirildi.
-- Hakkimizda bolumunde gorsel + metin iki kolonlu yapiya alindi (gorsel solda, metin sagda).
-- Ozellikler bolumu 6 kartli yapiya cevrildi (ikon + baslik + aciklama).
-- Nasil Calisir bolumu 4 adima cikarildi.
-- CTA bolumunde bireysel kullanici odagi ve `App Store` / `Google Play` butonlari eklendi.
-
-### Gorsel Dosya Organizasyonu
-
-- Gorseller duzenli klasore alindi:
-  - `apps/web/src/assets/images/community-event.jpg`
-  - `apps/web/src/assets/images/hero-social.jpg`
-
-### Coklu Dil (TR / EN)
-
-- Dil yonetimi `i18next` ile yapiliyor (`src/i18n/index.js`).
-- Tum aktif landing/login metinleri i18n anahtarlarina tasindi.
-- Dil secici componenti eklendi:
-  - `src/components/common/LanguageSwitcher.jsx`
-- Dil secici landing ve auth navbarlarinin en saginda konumlandirildi.
-
-### Dogrulama
-
-- Web tarafinda lint dogrulamasi:
-
-```bash
-cd apps/web
-npm run lint
-```
-
-
-'''
-neden olduğunu bilmiyorum ancak .net de bir hata alabiliyoruz çözümü ise powershell'den aşağıdaki komutu çalıştırabilirsiniz:
-
-Get-Process Apptivity.Api -ErrorAction SilentlyContinue | Stop-Process -Force
-
-yazdıktan sonra düzelmeli. api klasöründe yapılıyor run ettiğimiz yerde.
-'''
+[Alperen Taşdemir](https://github.com/Alperen-Tasdemir), [Muhammed Emin Doğan](https://github.com/Muhammededgn) and [OmerTahaOzel](https://github.com/OmerTahaOzel)
